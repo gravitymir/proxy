@@ -30,5 +30,5 @@ async fn main() -> std::io::Result<()> {
         .unwrap_or_else(|| "1.1.1.1:53".into())
         .parse()
         .expect("плохой адрес upstream");
-    dns_sinkhole::run(&listen, upstream).await
+    dns_sinkhole::run(&listen, upstream, true).await
 }

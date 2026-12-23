@@ -29,6 +29,14 @@ use sinkhole::log_main;
 
 const LISTEN: &str = "0.0.0.0:1080";
 
+/// Главный выключатель фильтрации (реклама/трекеры).
+/// * `true`  — прокси режет домены из DEFAULT_BLOCK + blocklist.txt, синкхол —
+///   домены из blocklist_hosts.txt, список раз в неделю обновляется;
+/// * `false` — чистый прокси: всё пропускается. Синкхол продолжает работать,
+///   но только пересылает DNS-запросы (роутеру и ПК DNS по-прежнему нужен),
+///   ничего не блокируя. Автообновление списка не запускается.
+const FILTERING: bool = false;
+
 /// Встроенный список доменов для блокировки (подстрока в имени хоста).
 /// Консервативный: реклама и трекеры. Телеметрию ОС сюда не кладём, чтобы не
 /// ломать функции устройств — но вы можете добавить что угодно в blocklist.txt.
@@ -75,11 +83,12 @@ async fn main() -> io::Result<()> {
             .map_or(sinkhole::SINKHOLE_UPSTREAM, String::as_str)
             .parse()
             .map_err(|_| err("плохой адрес upstream"))?;
-        return dns_sinkhole::run(listen, upstream).await;
+        return dns_sinkhole::run(listen, upstream, FILTERING).await;
     }
 
     // Главный процесс.
     win::enable_ansi();
+    win::disable_quick_edit(); // иначе клик в окно «замораживает» прокси
     win::set_title("socks5 — прокси + DHCP + DNS-синкхол  (Ctrl+C — выход)");
     control::choose_workdir();
 
@@ -102,7 +111,7 @@ async fn main() -> io::Result<()> {
     control::install_handler(); // Ctrl+C / закрытие окна -> откат и выход
 
     let state = Arc::new(State {
-        block: load_blocklist(),
+        block: if FILTERING { load_blocklist() } else { Vec::new() },
         active: AtomicU64::new(0),
         total: AtomicU64::new(0),
         blocked: AtomicU64::new(0),
@@ -110,10 +119,15 @@ async fn main() -> io::Result<()> {
         up: AtomicU64::new(0),
     });
 
-    println!(
-        "[proxy] слушаю на {LISTEN} (SOCKS5 + HTTP). Блок-лист: {} доменов. Ctrl+C для выхода.",
-        state.block.len()
-    );
+    if FILTERING {
+        println!(
+            "[proxy] слушаю на {LISTEN} (SOCKS5 + HTTP). Блок-лист: {} доменов. Ctrl+C для выхода.",
+            state.block.len()
+        );
+    } else {
+        println!("[proxy] слушаю на {LISTEN} (SOCKS5 + HTTP). Ctrl+C для выхода.");
+        log_main("фильтрация ВЫКЛЮЧЕНА (FILTERING = false) — всё пропускается");
+    }
 
     // DHCP для WAN-порта роутера (выдаёт ему 192.168.137.2).
     tokio::spawn(dhcp::run());
@@ -132,7 +146,9 @@ async fn main() -> io::Result<()> {
     }
 
     // Автообновление списка доменов (после DNS — чтобы было чем резолвить).
-    tokio::spawn(update::run());
+    if FILTERING {
+        tokio::spawn(update::run());
+    }
 
     // Скорость в заголовке окна (раз в секунду) + сводка в логе (раз в 10 с).
     tokio::spawn(traffic::report(state.clone()));

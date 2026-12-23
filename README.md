@@ -105,6 +105,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy.ps1
 | Что | Где |
 |---|---|
 | Порт прокси | `LISTEN` в `src/main.rs` |
+| Фильтрация вкл/выкл (`false` — чистый прокси, синкхол только пересылает DNS) | `FILTERING` в `src/main.rs` |
 | MAC роутера, адреса DHCP | `ALLOWED_MACS`, `SERVER_IP`, `CLIENT_IP` в `src/dhcp.rs` |
 | Вышестоящий DNS для синкхола | `SINKHOLE_UPSTREAM` в `src/sinkhole.rs` |
 | Сетевой интерфейс, чей DNS переключается | `WIFI_IF` в `src/control.rs` |

@@ -58,8 +58,14 @@ const DIRECT_SEEN_MAX: usize = 5000;
 
 /// Запускает синкхол: слушает `listen` (+ [::1] на том же порту),
 /// незаблокированные запросы форвардит на `upstream`. Работает бесконечно.
-pub async fn run(listen: &str, upstream: SocketAddr) -> std::io::Result<()> {
-    let block = load_blocklist();
+/// `filter = false` — ничего не блокирует, только пересылает запросы.
+pub async fn run(listen: &str, upstream: SocketAddr, filter: bool) -> std::io::Result<()> {
+    let block = if filter {
+        load_blocklist()
+    } else {
+        println!("[dns] фильтрация выключена — только пересылка запросов");
+        HashSet::new()
+    };
     let state = Arc::new(State {
         upstream,
         block: RwLock::new(block),
@@ -74,7 +80,9 @@ pub async fn run(listen: &str, upstream: SocketAddr) -> std::io::Result<()> {
         state.block.read().unwrap().len()
     );
 
-    tokio::spawn(watch_file(state.clone()));
+    if filter {
+        tokio::spawn(watch_file(state.clone()));
+    }
 
     // Статистика каждые 15 секунд.
     {

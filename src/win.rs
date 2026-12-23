@@ -6,8 +6,9 @@
 use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::{BOOL, CloseHandle, HANDLE};
 use windows_sys::Win32::System::Console::{
-    ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, GetStdHandle, STD_OUTPUT_HANDLE,
-    SetConsoleCtrlHandler, SetConsoleMode, SetConsoleTitleW,
+    ENABLE_EXTENDED_FLAGS, ENABLE_QUICK_EDIT_MODE, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+    GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleCtrlHandler,
+    SetConsoleMode, SetConsoleTitleW,
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -94,6 +95,21 @@ pub fn enable_ansi() {
         let mut mode = 0;
         if GetConsoleMode(h, &mut mode) != 0 {
             SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+        }
+    }
+}
+
+/// Выключает «быстрое выделение» (QuickEdit) в окне консоли.
+/// С ним достаточно случайно кликнуть в окно: консоль переходит в режим
+/// выделения (в заголовке «Select»), и любой вывод в неё ЗАМИРАЕТ — вместе с
+/// ним встаёт вся программа, прокси перестаёт принимать соединения.
+/// Без QuickEdit выделять текст всё равно можно: правый клик → «Пометить».
+pub fn disable_quick_edit() {
+    unsafe {
+        let h = GetStdHandle(STD_INPUT_HANDLE);
+        let mut mode = 0;
+        if GetConsoleMode(h, &mut mode) != 0 {
+            SetConsoleMode(h, (mode & !ENABLE_QUICK_EDIT_MODE) | ENABLE_EXTENDED_FLAGS);
         }
     }
 }
