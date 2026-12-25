@@ -20,6 +20,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 mod control;
 mod dhcp;
+mod dial;
 mod sinkhole;
 mod traffic;
 mod update;
@@ -265,7 +266,7 @@ async fn socks5(mut client: TcpStream, st: &State) -> io::Result<()> {
         return Ok(());
     }
 
-    match TcpStream::connect(&target).await {
+    match dial::connect(&target).await {
         Ok(mut up) => {
             socks_reply(&mut client, 0x00).await?;
             println!("[socks5] -> {target}");
@@ -328,7 +329,7 @@ async fn http(mut client: TcpStream, first: u8, st: &State) -> io::Result<()> {
             client.write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n").await?;
             return Ok(());
         }
-        match TcpStream::connect(&target).await {
+        match dial::connect(&target).await {
             Ok(mut up) => {
                 client
                     .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
@@ -361,7 +362,7 @@ async fn http(mut client: TcpStream, first: u8, st: &State) -> io::Result<()> {
             client.write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n").await?;
             return Ok(());
         }
-        let mut up = match TcpStream::connect((host.as_str(), port)).await {
+        let mut up = match dial::connect(&hostport).await {
             Ok(u) => u,
             Err(e) => {
                 println!("[⚠] {hostport}: не удалось подключиться: {e}");
@@ -398,4 +399,33 @@ fn parse_http_url(url: &str) -> io::Result<(String, u16, String)> {
 
 fn err(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::Other, msg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Прокси без DHCP и DNS на отдельном порту — для ручной проверки:
+    /// cargo test manual_proxy -- --ignored
+    #[tokio::test]
+    #[ignore]
+    async fn manual_proxy() {
+        let listener = TcpListener::bind("127.0.0.1:11080").await.unwrap();
+        let st = Arc::new(State {
+            block: Vec::new(),
+            active: AtomicU64::new(0),
+            total: AtomicU64::new(0),
+            blocked: AtomicU64::new(0),
+            down: AtomicU64::new(0),
+            up: AtomicU64::new(0),
+        });
+        let serve = async {
+            loop {
+                let (client, _) = listener.accept().await.unwrap();
+                let st = st.clone();
+                tokio::spawn(async move { drop(handle(client, st).await) });
+            }
+        };
+        let _ = tokio::time::timeout(Duration::from_secs(40), serve).await;
+    }
 }
